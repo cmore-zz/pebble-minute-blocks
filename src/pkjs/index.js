@@ -331,7 +331,13 @@ function hiddenColorField(id, value) {
   return hiddenField(id, hexFromNumber(value));
 }
 
-function buildConfigHtml(settings, isRound, isBw, twoSlotRound, isPt2, favoriteLabels) {
+function buildConfigHtml(settings, platform, favoriteLabels) {
+  var isBw = platform === "aplite" || platform === "diorite" || platform === "flint";
+  var twoSlotRound = platform === "chalk";
+  var fourSlotRound = platform === "gabbro";
+  var isRound = twoSlotRound || fourSlotRound;
+  var slots = fourSlotRound ? ["TopLeft", "TopRight", "BottomLeft", "BottomRight"] : PLUGIN_SLOTS;
+  var cornerLabels = ["Top left", "Top right", "Bottom right", "Bottom left"];
   var catalog = pluginComplications.available() ? pluginCatalog.catalog(Pebble) : [];
   if (pluginComplications.available()) PLUGIN_SLOTS.forEach(function(slot) {
     var saved = pluginSupport.direct(settings['PluginSource' + slot]);
@@ -376,7 +382,7 @@ function buildConfigHtml(settings, isRound, isBw, twoSlotRound, isPt2, favoriteL
     isBw ? hiddenColorField("complication", settings.ComplicationColor) :
       field("Complications", "complication", settings.ComplicationColor),
     isBw ? hiddenColorField("hour", settings.HourColor) :
-      field("Center digits", "hour", settings.HourColor),
+      field(fourSlotRound ? "Hour digits" : "Center digits", "hour", settings.HourColor),
     selectField("Time digits", "timeMode", settings.TimeMode, [
       { value: 0, label: "Watch setting" },
       { value: 1, label: "12 hour" },
@@ -387,13 +393,13 @@ function buildConfigHtml(settings, isRound, isBw, twoSlotRound, isPt2, favoriteL
       { value: 0, label: "Hide (8)" }
     ]),
 
-    isRound ? hiddenField("complicationSize", settings.ComplicationSize) :
-      selectField("Complication size", "complicationSize", settings.ComplicationSize, [
+    twoSlotRound ? hiddenField("complicationSize", settings.ComplicationSize) :
+      selectField(fourSlotRound ? "Detail size" : "Complication size", "complicationSize", settings.ComplicationSize, [
         { value: 0, label: "Normal" },
-        { value: 1, label: "Medium" },
+        { value: 1, label: fourSlotRound ? "Small" : "Medium" },
         { value: 2, label: "Large" }
       ]),
-    isPt2 ? selectField("Block size (hour and minute ring)", "largeBlocks", settings.LargeBlocks, [
+    platform === "emery" ? selectField("Block size (hour and minute ring)", "largeBlocks", settings.LargeBlocks, [
       { value: 0, label: "Normal" },
       { value: 1, label: "Large" }
     ]) : hiddenField("largeBlocks", settings.LargeBlocks),
@@ -408,10 +414,10 @@ function buildConfigHtml(settings, isRound, isBw, twoSlotRound, isPt2, favoriteL
     ]),
     "<label><input id=\"kineticEnabled\" type=\"checkbox\"" + (settings.KineticEnabled ? " checked" : "") + "> Kinetic animations</label>",
     pluginComplications.available() ? '<p>Choose a built-in reading, a favorite, or a plugin source. Plugin sources offer their own readings and items. Long event names are shortened with a &gt; marker; other oversized values use the fallback. Calendar times follow Time digits and use your phone’s local time.</p><p>Configure favorites in the Pebble app: Settings → Plugins → Complications. Labels show each configured source, instance number, and reading. If names cannot be refreshed, previously saved names are shown.</p>' : '',
-    complicationField(twoSlotRound ? "Detail 1" : "Top left", "TopLeft", settings, false, favoriteLabels, catalog),
-    complicationField(twoSlotRound ? "Detail 2" : "Top right", "TopRight", settings, false, favoriteLabels, catalog),
-    complicationField("Bottom right", "BottomRight", settings, twoSlotRound, favoriteLabels, catalog),
-    complicationField("Bottom left", "BottomLeft", settings, twoSlotRound, favoriteLabels, catalog),
+    slots.map(function(slot, index) {
+      var label = isRound ? "Detail " + (index + 1) : cornerLabels[index];
+      return complicationField(label, slot, settings, twoSlotRound && index >= 2, favoriteLabels, catalog);
+    }).join(""),
     "<label><input id=\"weatherEnabled\" type=\"checkbox\"" + (settings.WeatherEnabled ? " checked" : "") + "> Built-in weather</label>",
     "<label for=\"weatherUnits\">Built-in weather units</label>",
     "<select id=\"weatherUnits\">",
@@ -513,11 +519,6 @@ function cachedFavoriteLabels() {
 Pebble.addEventListener("showConfiguration", function() {
   var info = typeof Pebble.getActiveWatchInfo === "function" ? Pebble.getActiveWatchInfo() : {};
   var platform = info && info.platform ? info.platform : "";
-  var isBw = platform === "aplite" || platform === "diorite" || platform === "flint";
-  // chalk and gabbro both render round (hide the size control, which round
-  // ignores); only chalk collapses to two center slots, gabbro keeps all four.
-  var isRound = platform === "chalk" || platform === "gabbro";
-  var twoSlotRound = platform === "chalk";
   // Prefer current names on this opening; a short deadline bounds the delay.
   if (favoriteLabelsLoading) return;
   favoriteLabelsLoading = true;
@@ -528,8 +529,7 @@ Pebble.addEventListener("showConfiguration", function() {
       catch (e) { /* Fresh names still work when storage is unavailable. */ }
     }
     Pebble.openURL("data:text/html;charset=utf-8," +
-      encodeURIComponent(buildConfigHtml(loadSettings(), isRound, isBw, twoSlotRound,
-        platform === "emery", known ? labels : cachedFavoriteLabels())));
+      encodeURIComponent(buildConfigHtml(loadSettings(), platform, known ? labels : cachedFavoriteLabels())));
   });
 });
 

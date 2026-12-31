@@ -223,6 +223,19 @@ test('plugin controls use two slots on chalk and four elsewhere', () => {
   }
 });
 
+test('Round 2 settings list details in their on-watch order using existing slot keys', () => {
+  const app = phone('gabbro', undefined, { subscribeToSource() {} });
+  app.events.showConfiguration();
+  const html = app.html();
+  const slots = [...html.matchAll(/<h3>Detail (\d)<\/h3><label for="show(\w+)"/g)];
+  assert.deepEqual(slots.map(match => match.slice(1)), [
+    ['1', 'TopLeft'], ['2', 'TopRight'], ['3', 'BottomLeft'], ['4', 'BottomRight']
+  ]);
+  assert.doesNotMatch(html, /<h3>(Top|Bottom) (left|right)<\/h3>/);
+  assert.match(html, /<label for="complicationSize">Detail size<\/label>/);
+  assert.match(html, /<option value="1">Small<\/option>/);
+});
+
 test('each slot groups its Show and When unavailable controls', () => {
   const f = phone('aplite', undefined, { subscribeToSource() { return { unsubscribe() {} }; } });
   f.events.showConfiguration();

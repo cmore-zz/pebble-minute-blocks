@@ -36,21 +36,18 @@
 #define BASE_HOUR_OVERLAY_PIXEL_SIZE 5
 #define HOUR_Y_OFFSET 0
 #elif defined(PBL_PLATFORM_GABBRO)
-// Pebble Round 2: round like chalk, but 260x260 vs 180x180 -- chalk's sizes
-// scaled ~1.44x. BASE_ACTIVE_MARKER_OFFSET 7 vs BASE_ACTIVE_MARKER_SIZE 10 keeps the four
-// active dots separated (4px gap).
-#define BASE_FUTURE_MARKER_SIZE 4
-#define BASE_ACTIVE_MARKER_SIZE 10
-#define BASE_COMPLETE_MARKER_SIZE 17
-#define BASE_FUTURE_MARKER_OFFSET 4
-#define BASE_ACTIVE_MARKER_OFFSET 7
-#define BASE_HOUR_PIXEL_SIZE 12
-#define BASE_HOUR_COMPACT_PIXEL_SIZE 9
-#define BASE_HOUR_OVERLAY_PIXEL_SIZE 7
+// Pebble Round 2 (260x260). Keep clearance at the diagonals for the
+// larger minute markers and their launch animation.
+#define BASE_FUTURE_MARKER_SIZE 5
+#define BASE_ACTIVE_MARKER_SIZE 11
+#define BASE_COMPLETE_MARKER_SIZE 20
+#define BASE_FUTURE_MARKER_OFFSET 5
+#define BASE_ACTIVE_MARKER_OFFSET 8
+#define BASE_HOUR_PIXEL_SIZE 16
+#define BASE_HOUR_COMPACT_PIXEL_SIZE 13
+#define BASE_HOUR_OVERLAY_PIXEL_SIZE 11
 #define HOUR_Y_OFFSET 0
-// Bigger blocks on a round screen reach the bezel at the diagonals; pull the
-// ring in further than the default 12px inset.
-#define BASE_RING_INSET 22
+#define BASE_RING_INSET 24
 #elif defined(PBL_PLATFORM_APLITE) || defined(PBL_PLATFORM_BASALT) || \
       defined(PBL_PLATFORM_DIORITE) || defined(PBL_PLATFORM_FLINT)
 #define BASE_FUTURE_MARKER_SIZE 2
@@ -687,6 +684,26 @@ static void draw_intro_hour_pixel(GContext *ctx, GPoint center, GPoint target,
   fill_centered_rect(ctx, position, size);
 }
 
+typedef struct {
+  char label[16];
+  GRect rect;
+#if defined(PBL_PLATFORM_GABBRO)
+  int16_t measured_width;
+#endif
+} RoundComplication;
+
+static RoundComplication s_round_complications[COMPLICATION_SLOT_COUNT];
+static int s_round_complication_count;
+
+#if defined(PBL_PLATFORM_GABBRO)
+#define ROUND_2_HOUR_TEXT_GAP 14
+static int16_t s_round_column_width, s_round_text_top, s_round_text_height;
+
+static int16_t round_2_layout_length(GRect bounds, int16_t length) {
+  return length * bounds.size.h / 260;
+}
+#endif
+
 static HourGeometry hour_geometry(GRect bounds, HourMode mode) {
   bool is_24h = s_settings.time_mode == TimeModeWatch ? clock_is_24h_style() :
                                                      s_settings.time_mode == TimeMode24Hour;
@@ -703,9 +720,15 @@ static HourGeometry hour_geometry(GRect bounds, HourMode mode) {
   int ones = hour % 10;
   bool draw_tens = hour_draw_tens(hour, is_24h, s_settings.hour_leading_zero);
 
-  const int16_t pixel = mode == HourModeOverlay ? HOUR_OVERLAY_PIXEL_SIZE :
+  int16_t pixel = mode == HourModeOverlay ? HOUR_OVERLAY_PIXEL_SIZE :
                         mode == HourModeCompact ? HOUR_COMPACT_PIXEL_SIZE :
                         HOUR_PIXEL_SIZE;
+#if defined(PBL_PLATFORM_GABBRO)
+  if (mode == HourModeCompact) {
+    pixel = complication_shrink_size(draw_tens ? BASE_HOUR_COMPACT_PIXEL_SIZE :
+                                     BASE_HOUR_PIXEL_SIZE, s_hour_shrink, 7);
+  }
+#endif
   const int16_t gap = 2;
   const int16_t digit_width = PIXEL_COLS * pixel + (PIXEL_COLS - 1) * gap;
   const int16_t digit_height = PIXEL_ROWS * pixel + (PIXEL_ROWS - 1) * gap;
@@ -713,14 +736,21 @@ static HourGeometry hour_geometry(GRect bounds, HourMode mode) {
   const int16_t total_width = draw_tens ? digit_width * 2 + digit_gap : digit_width;
   int16_t x = bounds.origin.x + (bounds.size.w - total_width) / 2;
   x += hour_visible_centering_offset(hour, draw_tens, pixel, gap);
-  // Compact mode makes room for complications. chalk nudges the
-  // digits up to fit two lines below; gabbro's taller screen keeps them centered
-  // so complications can sit both above and below. Inlined into the round branch
-  // so it isn't an unused variable on rectangular builds.
-  int16_t y = bounds.origin.y + (bounds.size.h - digit_height) / 2 +
-              PBL_IF_ROUND_ELSE(mode == HourModeCompact ? (bounds.size.h >= 220 ? 0 : -20)
-                                                        : HOUR_Y_OFFSET,
-                                HOUR_Y_OFFSET);
+  int16_t y = bounds.origin.y + (bounds.size.h - digit_height) / 2 + HOUR_Y_OFFSET;
+#if defined(PBL_PLATFORM_GABBRO)
+  if (s_round_complication_count > 0) {
+    int16_t left_inset = (draw_tens ? tens : ones) == 1 ? pixel + gap : 0;
+    int16_t right_inset = ones == 1 ? pixel + gap : 0;
+    int16_t width = total_width - left_inset - right_inset;
+    x = bounds.origin.x +
+        (bounds.size.w - width - ROUND_2_HOUR_TEXT_GAP - s_round_column_width) / 2 -
+        left_inset;
+  }
+#elif defined(PBL_PLATFORM_CHALK)
+  if (mode == HourModeCompact) {
+    y -= 20;
+  }
+#endif
 
   return (HourGeometry) {tens, ones, draw_tens, pixel, x, y, digit_width, digit_gap};
 }
@@ -1030,56 +1060,55 @@ static bool complications_visible(void) {
   return s_settings.complication_visibility == ComplicationVisibilityAlways || s_complications_revealed;
 }
 
-typedef struct {
-  char label[16];
-  GRect rect;
-} RoundComplication;
-
-static RoundComplication s_round_complications[COMPLICATION_SLOT_COUNT];
-static int s_round_complication_count;
-
 static void prepare_round_complications(GRect bounds) {
   s_round_complication_count = 0;
   if (!PBL_IF_ROUND_ELSE(true, false) || !complications_visible()) {
     return;
   }
   int16_t mid = bounds.origin.y + bounds.size.h / 2;
-  if (bounds.size.h >= 220) {
-    const int groups[2][2] = {
-      {ComplicationSlotTopLeft, ComplicationSlotTopRight},
-      {ComplicationSlotBottomLeft, ComplicationSlotBottomRight},
-    };
-    for (int group = 0; group < 2; group++) {
-      int first = s_round_complication_count;
-      for (int i = 0; i < 2; i++) {
-        RoundComplication *row = &s_round_complications[s_round_complication_count];
-        if (complication_value_label(&s_complication_values[groups[group][i]],
-                                     row->label, sizeof(row->label))) {
-          s_round_complication_count++;
-        }
-      }
-      int count = s_round_complication_count - first;
-      for (int i = 0; i < count; i++) {
-        RoundComplication *row = &s_round_complications[first + i];
-        GSize size = text_size(row->label, s_visitor_font_15, GRect(0, 0, 120, 20));
-        int16_t y = group == 0 ? mid - 30 - 22 * (count - i) : mid + 30 + 22 * i;
-        row->rect = GRect(bounds.origin.x + (bounds.size.w - size.w) / 2, y, size.w, 20);
-      }
-    }
-  } else {
-    for (int slot = 0; slot < COMPLICATION_SLOT_COUNT && s_round_complication_count < 2; slot++) {
-      RoundComplication *row = &s_round_complications[s_round_complication_count];
-      if (complication_value_label(&s_complication_values[slot], row->label, sizeof(row->label))) {
-        s_round_complication_count++;
-      }
-    }
-    for (int i = 0; i < s_round_complication_count; i++) {
-      RoundComplication *row = &s_round_complications[i];
-      GSize size = text_size(row->label, s_visitor_font_15, GRect(0, 0, 80, 20));
-      int16_t y = mid + (s_round_complication_count > 1 ? 12 : 18) + 14 * i;
-      row->rect = GRect(bounds.origin.x + (bounds.size.w - size.w) / 2, y, size.w, 18);
+#if defined(PBL_PLATFORM_GABBRO)
+  const int slots[] = {ComplicationSlotTopLeft, ComplicationSlotTopRight,
+                       ComplicationSlotBottomLeft, ComplicationSlotBottomRight};
+  for (int i = 0; i < COMPLICATION_SLOT_COUNT; i++) {
+    RoundComplication *row = &s_round_complications[s_round_complication_count];
+    if (complication_value_label(&s_complication_values[slots[i]],
+                                 row->label, sizeof(row->label))) {
+      s_round_complication_count++;
     }
   }
+  bool small = s_settings.complication_size == ComplicationSizeMedium;
+  bool large = s_settings.complication_size == ComplicationSizeLarge;
+  s_round_text_top = large ? 12 : small ? 7 : 10;
+  s_round_text_height = large ? 13 : small ? 8 : 10;
+  int16_t row_pitch = s_round_text_height + 10;
+  int16_t width = round_2_layout_length(bounds, 90);
+  GRect box = GRect(0, mid - row_pitch * (s_round_complication_count - 1) / 2 -
+                      s_round_text_top - s_round_text_height / 2,
+                    width, s_round_text_top + s_round_text_height + 2);
+  GFont font = complication_label_font();
+  s_round_column_width = 0;
+  for (int i = 0; i < s_round_complication_count; i++) {
+    RoundComplication *row = &s_round_complications[i];
+    int16_t measured = text_size(row->label, font, box).w;
+    row->rect = box;
+    row->measured_width = measured > 0 && measured < width ? measured : width;
+    if (row->measured_width > s_round_column_width) s_round_column_width = row->measured_width;
+    box.origin.y += row_pitch;
+  }
+#else
+  for (int slot = 0; slot < COMPLICATION_SLOT_COUNT && s_round_complication_count < 2; slot++) {
+    RoundComplication *row = &s_round_complications[s_round_complication_count];
+    if (complication_value_label(&s_complication_values[slot], row->label, sizeof(row->label))) {
+      s_round_complication_count++;
+    }
+  }
+  for (int i = 0; i < s_round_complication_count; i++) {
+    RoundComplication *row = &s_round_complications[i];
+    GSize size = text_size(row->label, s_visitor_font_15, GRect(0, 0, 80, 20));
+    int16_t y = mid + (s_round_complication_count > 1 ? 12 : 18) + 14 * i;
+    row->rect = GRect(bounds.origin.x + (bounds.size.w - size.w) / 2, y, size.w, 18);
+  }
+#endif
 }
 
 // Visitor's generated glyphs leave blank rows above the ink. Exclude those
@@ -1121,9 +1150,15 @@ static int16_t layout_ring_radius(GRect bounds, bool tight) {
 }
 
 static HourMode layout_hour_mode(bool tight) {
-  return tight ? HourModeOverlay :
-         (s_hour_shrink > 0 || PBL_IF_ROUND_ELSE(complications_visible(), false)) ?
+  if (tight) {
+    return HourModeOverlay;
+  }
+#if defined(PBL_PLATFORM_GABBRO)
+  return s_round_complication_count > 0 ? HourModeCompact : HourModeNormal;
+#else
+  return (s_hour_shrink > 0 || PBL_IF_ROUND_ELSE(complications_visible(), false)) ?
          HourModeCompact : HourModeNormal;
+#endif
 }
 
 static ComplicationPoint s_ring_centers[MARKER_COUNT];
@@ -1146,6 +1181,15 @@ typedef struct {
 
 static bool hour_pixel_hits_ring(ComplicationRect pixel, void *context) {
   (void)context;
+#if defined(PBL_PLATFORM_GABBRO)
+  if (s_round_complication_count > 0) {
+    // Leave breathing room even when the adjacent marker is fully lit.
+    pixel.x -= 4;
+    pixel.y -= 4;
+    pixel.w += 8;
+    pixel.h += 8;
+  }
+#endif
   return region_hits_ring(GRect(pixel.x, pixel.y, pixel.w, pixel.h));
 }
 
@@ -1167,14 +1211,27 @@ static void add_complication_region(GRect region) {
   }
 }
 
-// Text positions do not depend on ring/hour shrink levels. Measure them once
-// per changed layout, then only test integer geometry in the fit loops.
+// Round 2 positions use the current hour candidate and cached font measurements.
+// The other layouts can measure their fixed text positions in one pass.
 static void measure_complication_regions(GRect bounds, bool tight) {
   s_complication_region_count = 0;
   if (PBL_IF_ROUND_ELSE(true, false)) {
+#if defined(PBL_PLATFORM_GABBRO)
+    HourGeometry hour = hour_geometry(bounds, layout_hour_mode(tight));
+    int16_t right = hour.x + hour.digit_width;
+    if (hour.draw_tens) right += hour.digit_width + hour.digit_gap;
+    if (hour.ones == 1) right -= hour.pixel + 2;
+#endif
     for (int i = 0; i < s_round_complication_count; i++) {
-      s_measuring_slot = i; // Round labels occupy separate rows.
-      add_complication_region(complication_text_ink_bounds(s_round_complications[i].rect));
+      s_measuring_slot = i;
+      RoundComplication *row = &s_round_complications[i];
+#if defined(PBL_PLATFORM_GABBRO)
+      row->rect.origin.x = right + ROUND_2_HOUR_TEXT_GAP;
+      add_complication_region(GRect(row->rect.origin.x, row->rect.origin.y + s_round_text_top,
+                                    row->measured_width, s_round_text_height));
+#else
+      add_complication_region(complication_text_ink_bounds(row->rect));
+#endif
     }
     return;
   }
@@ -1233,7 +1290,7 @@ static void apply_plugin_fallbacks(uint8_t mask) {
 
 static uint8_t resolve_plugin_overlaps(GRect bounds, bool tight) {
   uint8_t fallback = 0;
-  // Round layouts stack centred labels on separate rows; no opposing slots.
+  // Round layouts give each label its own row.
   if (PBL_IF_ROUND_ELSE(true, false) || !s_plugin_mask) return 0;
   // A fallback can itself meet another plugin; resolve until no plugin collides.
   for (int pass = 0; pass < COMPLICATION_SLOT_COUNT; pass++) {
@@ -1281,10 +1338,19 @@ static bool probe_complication_fit(int shrink, bool check_hour, void *context) {
   const LayoutProbeContext *probe = context;
   if (check_hour) {
     s_hour_shrink = shrink;
+#if defined(PBL_PLATFORM_GABBRO)
+    measure_complication_regions(probe->bounds, probe->tight);
+    if (layout_needs_compaction(probe->bounds, probe->tight, false)) return true;
+#endif
     return layout_needs_compaction(probe->bounds, probe->tight, true) ||
            hour_hits_ring(probe->bounds, probe->tight);
   }
   s_layout_shrink = shrink;
+#if defined(PBL_PLATFORM_GABBRO)
+  // Test the narrowest combined layout before making the minute blocks smaller.
+  s_hour_shrink = COMPLICATION_LAYOUT_MAX_SHRINK;
+  measure_complication_regions(probe->bounds, probe->tight);
+#endif
   update_marker_scale(probe->bounds, probe->tight);
   return layout_needs_compaction(probe->bounds, probe->tight, false);
 }
@@ -1430,9 +1496,14 @@ static void draw_round_center_complications(GContext *ctx, GRect bounds) {
     return;
   }
   graphics_context_set_text_color(ctx, GColorFromHEX(s_settings.complication_color));
+#if defined(PBL_PLATFORM_GABBRO)
+  GFont font = complication_label_font();
+#else
+  GFont font = s_visitor_font_15;
+#endif
   for (int i = 0; i < s_round_complication_count; i++) {
     RoundComplication *row = &s_round_complications[i];
-    graphics_draw_text(ctx, row->label, s_visitor_font_15, row->rect,
+    graphics_draw_text(ctx, row->label, font, row->rect,
                        GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
   }
 }

@@ -36,11 +36,17 @@ _Paste the plain-text block below into the portal's description field — it ren
 
 TELL TIME IN BLOCKS: chunky pixel digits for the hour, ringed by twelve markers that fill in block by block as the minutes pass.
 
-Configurable corner complications show date, weather, battery, Bluetooth, or steps (centered on round watches). They stay visible or hide until you shake the watch (or wake the backlight on supported firmware), and every element's color is customizable. Weather comes from Open-Meteo via the phone's location — no API key needed. Readings expire after two hours so a disconnected watch does not keep showing old temperatures.
+Configurable complications show date, weather, battery, Bluetooth, or steps. On Pebble Round 2, up to four details stack beside the hour in a choice of three text sizes. They stay visible or hide until you shake the watch (or wake the backlight on supported firmware), and every element's color is customizable. Weather comes from Open-Meteo via the phone's location — no API key needed. Readings expire after two hours so a disconnected watch does not keep showing old temperatures.
 
 On launch the face sweeps into place clockwise and settles with a pulse. Two optional extras, both off by default: a subtle SECONDS sweep, and a KINETIC mode that animates the blocks falling into place, smashing together when a marker completes, and cascading off the bottom at the top of the hour.
 
 Pebble Time 2 also offers a LARGE BLOCKS setting for a bolder hour and minute ring. Choose Normal or Large in settings.
+
+## Release Notes — 1.6.0
+
+- Redesigned the Pebble Round 2 layout with larger minute blocks and up to four details beside the hour.
+- The hour adjusts to the width of the details and the two are centered together. The hour returns to the center when details are hidden.
+- Round 2 settings list details in display order and offer Small, Normal, and Large text.
 
 ## Release Notes — 1.5.1
 
